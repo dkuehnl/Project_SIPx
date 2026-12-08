@@ -43,6 +43,8 @@
 #include "SIPLogWriter.h"
 
 #include <fstream>
+#include <format>
+#include <cerrno>
 
 #ifdef _WIN32
     #include <io.h>
@@ -50,7 +52,7 @@
     #include <sys/stat.h>
 #else
     #include <fcntl.h>
-    #incldue <unistd.h>
+    #include <unistd.h>
 #endif
 
 
@@ -98,15 +100,20 @@ SIPLogWriter::SIPLogWriter(const LogConfig& config) {
             );
     }
 
-    const auto file = config.log_dir.value() / "sipx.log";
+    m_log_dir = config.log_dir.value();
+    const auto log_path = m_log_dir / create_logfile_name(std::chrono::system_clock::now());
 #ifdef _WIN32
-    m_fd = ::_wopen(file.c_str(), _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE);
+    m_fd = ::_wopen(log_path.c_str(), _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
-    m_fd = ::open(file.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    m_fd = ::open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 #endif
 
     if (m_fd == -1) {
-        throw std::filesystem::filesystem_error("Cannot open log file", file, std::error_code(errno, std::generic_category()));
+        throw std::filesystem::filesystem_error(
+            "Cannot open log file",
+            log_path,
+            std::error_code(errno, std::generic_category())
+        );
     }
 }
 
@@ -118,6 +125,13 @@ SIPLogWriter::~SIPLogWriter() {
         ::close(m_fd);
 #endif
     }
+}
+
+std::string SIPLogWriter::create_logfile_name(std::chrono::system_clock::time_point tp) {
+    const auto secs = std::chrono::floor<std::chrono::seconds>(tp);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(tp - secs).count();
+
+    return std::format("sipx_{:%Y%m%d_%H%M%S}_{:03}.log", secs, ms);
 }
 
 void SIPLogWriter::log(LogLevel lvl, std::string_view source_module, std::string_view msg) {

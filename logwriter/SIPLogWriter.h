@@ -48,6 +48,7 @@
 #include <string>
 #include <filesystem>
 #include <optional>
+#include <chrono>
 
 #include "ILogWriter.h"
 #include "../eventhandler/EventHandler.h"
@@ -91,9 +92,11 @@ public:
     bool is_enabled(const LogLevel lvl) const noexcept override { return lvl >= m_level; }
     void log(LogLevel lvl, std::string_view source_module, std::string_view msg) override;
 
+    static std::string create_logfile_name(std::chrono::system_clock::time_point tp);
 private:
     std::atomic<LogLevel> m_level{};
     int m_fd{-1};
+    std::filesystem::path m_log_dir{};
 };
 
 

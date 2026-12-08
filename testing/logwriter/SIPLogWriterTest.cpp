@@ -63,11 +63,25 @@ TEST_F(SIPLogWriterTest, ThrowNoExceptionIfLogfileCreatedSuccessfully) {
     EXPECT_NO_THROW(SIPLogWriter{config});
 }
 
+TEST_F(SIPLogWriterTest, CreateCorrectFileName) {
+    using namespace std::chrono;
+    const auto tp = sys_days{2026y / 12 / 8} + 13h + 1min + 0s + 123ms;
+
+    EXPECT_EQ(SIPLogWriter::create_logfile_name(tp), "sipx_20261208_130100_123.log");
+}
+
 TEST_F(SIPLogWriterTest, FileCreatedIfDirAccessable) {
     LogConfig config{
         .log_dir = m_dir
     };
     SIPLogWriter logger{config};
 
-    EXPECT_TRUE(std::filesystem::is_regular_file(m_dir / "sipx.log"));
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(m_dir)) {
+        const auto name = entry.path().filename().string();
+        if (entry.is_regular_file() && name.starts_with("sipx_") && name.ends_with(".log"))
+            ++count;
+    }
+
+    EXPECT_EQ(count, 1);
 }
