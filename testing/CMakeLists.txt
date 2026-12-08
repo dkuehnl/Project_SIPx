@@ -14,11 +14,11 @@ FetchContent_MakeAvailable(googletest)
 
 include(GoogleTest)
 
-add_executable(sipx_parser_tests
+add_executable(sipx_tests
     parser/SIPParserTest.cpp
         parser/SIPTestMessages.h
         logwriter/SIPLogWriterTest.cpp
 )
-target_link_libraries(sipx_parser_tests PRIVATE sipx_parser GTest::gtest_main GTest::gmock)
+target_link_libraries(sipx_tests PRIVATE sipx_parser GTest::gtest_main GTest::gmock)
 
-gtest_discover_tests(sipx_parser_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(sipx_tests DISCOVERY_MODE PRE_TEST)
