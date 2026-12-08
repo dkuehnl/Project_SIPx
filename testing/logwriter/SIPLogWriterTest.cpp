@@ -9,10 +9,19 @@
 
 class SIPLogWriterTest : public ::testing::Test {
 protected:
+    std::filesystem::path m_dir;
 
+    void SetUp() override {
+        m_dir = std::filesystem::temp_directory_path() / "sipx_logwriter_test";
+        std::filesystem::create_directories(m_dir);
+    }
+
+    void TearDown() override {
+        std::filesystem::remove_all(m_dir);
+    }
 };
 
-TEST(SIPLogWriterTest, ThrowExceptionWhenLogpathIsEmpty) {
+TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathIsEmpty) {
     LogConfig config = {
         .log_dir = "",
     };
@@ -20,7 +29,7 @@ TEST(SIPLogWriterTest, ThrowExceptionWhenLogpathIsEmpty) {
     EXPECT_THROW(SIPLogWriter{config}, std::invalid_argument);
 }
 
-TEST(SIPLogWriterTest, ThrowExceptionWhenLogpathNotFound) {
+TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathNotFound) {
     LogConfig config{
         .log_dir = R"(C:\Users\dkuehnlein\log)"
     };
@@ -33,7 +42,7 @@ TEST(SIPLogWriterTest, ThrowExceptionWhenLogpathNotFound) {
     }
 }
 
-TEST(SIPLogWriterTest, ThrowExceptionWhenLogpathNotADir) {
+TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathNotADir) {
     LogConfig config{
         .log_dir = R"(C:\Users\dkueh\testfile.pcap)"
     };
@@ -46,3 +55,19 @@ TEST(SIPLogWriterTest, ThrowExceptionWhenLogpathNotADir) {
     }
 }
 
+TEST_F(SIPLogWriterTest, ThrowNoExceptionIfLogfileCreatedSuccessfully) {
+    LogConfig config{
+        .log_dir = m_dir
+    };
+
+    EXPECT_NO_THROW(SIPLogWriter{config});
+}
+
+TEST_F(SIPLogWriterTest, FileCreatedIfDirAccessable) {
+    LogConfig config{
+        .log_dir = m_dir
+    };
+    SIPLogWriter logger{config};
+
+    EXPECT_TRUE(std::filesystem::is_regular_file(m_dir / "sipx.log"));
+}

@@ -42,10 +42,17 @@
 
 #include "SIPLogWriter.h"
 
-
 #include <fstream>
-#include <iostream>
-#include <ostream>
+
+#ifdef _WIN32
+    #include <io.h>
+    #include <fcntl.h>
+    #include <sys/stat.h>
+#else
+    #include <fcntl.h>
+    #incldue <unistd.h>
+#endif
+
 
 static constexpr std::string_view error_names[] = {
     "OK",
@@ -91,6 +98,26 @@ SIPLogWriter::SIPLogWriter(const LogConfig& config) {
             );
     }
 
+    const auto file = config.log_dir.value() / "sipx.log";
+#ifdef _WIN32
+    m_fd = ::_wopen(file.c_str(), _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+    m_fd = ::open(file.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+#endif
+
+    if (m_fd == -1) {
+        throw std::filesystem::filesystem_error("Cannot open log file", file, std::error_code(errno, std::generic_category()));
+    }
+}
+
+SIPLogWriter::~SIPLogWriter() {
+    if (m_fd != -1) {
+#ifdef _WIN32
+        ::_close(m_fd);
+#else
+        ::close(m_fd);
+#endif
+    }
 }
 
 void SIPLogWriter::log(LogLevel lvl, std::string_view source_module, std::string_view msg) {

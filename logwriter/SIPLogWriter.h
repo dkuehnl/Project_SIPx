@@ -56,6 +56,8 @@
 struct LogConfig {
     std::optional<std::filesystem::path> log_dir;
     LogLevel level = LogLevel::Warn;
+    std::uint8_t max_log_files = 10;
+    std::uint64_t max_logfile_size = 50ull * 1024 * 1024;
 };
 
 enum class ErrorCode {
@@ -82,11 +84,16 @@ enum class ErrorCode {
 class SIPLogWriter final : public ILogWriter {
 public:
     explicit SIPLogWriter(const LogConfig& config);
+    ~SIPLogWriter() override;
+    SIPLogWriter(const SIPLogWriter&) = delete;
+    SIPLogWriter& operator=(const SIPLogWriter&) = delete;
+
     bool is_enabled(const LogLevel lvl) const noexcept override { return lvl >= m_level; }
     void log(LogLevel lvl, std::string_view source_module, std::string_view msg) override;
 
 private:
     std::atomic<LogLevel> m_level{};
+    int m_fd{-1};
 };
 
 
