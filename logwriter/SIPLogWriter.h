@@ -97,6 +97,8 @@ private:
     std::atomic<LogLevel> m_level{};
     int m_fd{-1};
     std::filesystem::path m_log_dir{};
+
+    std::filesystem::path resolve_default_log_dir();
 };
 
 

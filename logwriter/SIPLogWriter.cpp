@@ -45,6 +45,7 @@
 #include <fstream>
 #include <format>
 #include <cerrno>
+#include <cstdlib>
 
 #ifdef _WIN32
     #include <io.h>
@@ -77,17 +78,26 @@ static constexpr std::string_view error_names[] = {
 
 
 SIPLogWriter::SIPLogWriter(const LogConfig& config) {
-    if (config.log_dir == "") {
-        throw std::invalid_argument("Empty string as filepath is not allowed");
+    std::filesystem::path dir;
+
+    if (config.log_dir) {
+        if (config.log_dir->empty()) {
+            throw std::invalid_argument("Empty string as log_dir is not allowed");
+        }
+
+        dir = *config.log_dir;
+    } else {
+        dir = resolve_default_log_dir();
+        std::filesystem::create_directories(dir);
     }
 
     std::error_code error_code{};
-    const auto status = std::filesystem::status(config.log_dir.value(), error_code);
+    const auto status = std::filesystem::status(dir, error_code);
 
     if (!std::filesystem::exists(status)) {
         throw std::filesystem::filesystem_error(
             "Log directory does not exist or permission denied",
-            config.log_dir.value(),
+            dir,
             std::make_error_code(std::errc::no_such_file_or_directory)
             );
     }
@@ -95,12 +105,12 @@ SIPLogWriter::SIPLogWriter(const LogConfig& config) {
     if (!std::filesystem::is_directory(status)) {
         throw std::filesystem::filesystem_error(
             "Provided path is not a directory",
-            config.log_dir.value(),
+            dir,
             std::make_error_code(std::errc::not_a_directory)
             );
     }
 
-    m_log_dir = config.log_dir.value();
+    m_log_dir = dir;
     const auto log_path = m_log_dir / create_logfile_name(std::chrono::system_clock::now());
 #ifdef _WIN32
     m_fd = ::_wopen(log_path.c_str(), _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE);
@@ -133,6 +143,25 @@ std::string SIPLogWriter::create_logfile_name(std::chrono::system_clock::time_po
 
     return std::format("sipx_{:%Y%m%d_%H%M%S}_{:03}.log", secs, ms);
 }
+
+std::filesystem::path SIPLogWriter::resolve_default_log_dir() {
+#ifdef _WIN32
+    if (const wchar_t* base = ::_wgetenv(L"LOCALAPPDATA"); base && *base) {
+        return std::filesystem::path(base) / "SIPx" / "logs";
+    }
+#else
+    if (const char* state = std::getenv("XDG_STATE_HOME"); state && *state) {
+        return std::filesystem::path(state) / "sipx" / "logs";
+    }
+
+    if (const char* home = std::getenv("HOME"); home && *home) {
+        return std::filesystem::path(home) / ".local" / "state" / "sipx" / "logs";
+    }
+#endif
+
+    throw std::runtime_error("Cannot resolve default log directory: no suitable environment variable set");
+}
+
 
 void SIPLogWriter::log(LogLevel lvl, std::string_view source_module, std::string_view msg) {
 
