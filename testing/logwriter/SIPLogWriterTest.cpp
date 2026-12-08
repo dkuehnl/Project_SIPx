@@ -85,3 +85,16 @@ TEST_F(SIPLogWriterTest, FileCreatedIfDirAccessable) {
 
     EXPECT_EQ(count, 1);
 }
+
+TEST_F(SIPLogWriterTest, FormatLogMessage) {
+    using namespace std::chrono;
+    const auto tp = sys_days{2026y / 12 / 8} + 13h + 1min + 0s + 123ms;
+
+    const auto log_line = SIPLogWriter::format_line(
+        tp,
+        LogLevel::Warn,
+        "parser",
+        "Incomplete SIP-Message received");
+
+    EXPECT_EQ(log_line, "2026-12-08T13:01:00.123Z WARN  [parser]: Incomplete SIP-Message received\n");
+}

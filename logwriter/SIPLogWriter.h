@@ -93,6 +93,7 @@ public:
     void log(LogLevel lvl, std::string_view source_module, std::string_view msg) override;
 
     static std::string create_logfile_name(std::chrono::system_clock::time_point tp);
+    static std::string format_line(std::chrono::system_clock::time_point tp, LogLevel lvl, std::string_view source, std::string_view msg);
 private:
     std::atomic<LogLevel> m_level{};
     int m_fd{-1};

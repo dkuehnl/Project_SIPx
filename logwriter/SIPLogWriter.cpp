@@ -76,6 +76,17 @@ static constexpr std::string_view error_names[] = {
     "SERVICE_UNAVAILABLE"
 };
 
+constexpr std::string_view loglvl_to_string(LogLevel lvl) noexcept {
+    switch (lvl) {
+        case LogLevel::Trace:       return "TRACE";
+        case LogLevel::Debug:       return "DEBUG";
+        case LogLevel::Info:        return "INFO";
+        case LogLevel::Warn:        return "WARN";
+        case LogLevel::Error:       return "ERROR";
+        case LogLevel::Critical:    return "CRIT";
+    }
+    return "?";
+}
 
 SIPLogWriter::SIPLogWriter(const LogConfig& config) {
     std::filesystem::path dir;
@@ -160,6 +171,14 @@ std::filesystem::path SIPLogWriter::resolve_default_log_dir() {
 #endif
 
     throw std::runtime_error("Cannot resolve default log directory: no suitable environment variable set");
+}
+
+std::string SIPLogWriter::format_line(std::chrono::system_clock::time_point tp, LogLevel lvl, std::string_view source, std::string_view msg) {
+    const auto secs = std::chrono::floor<std::chrono::seconds>(tp);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(tp - secs).count();
+    const auto timestamp = std::format("{:%Y-%m-%dT%H:%M:%S}.{:03}Z", secs, ms);
+
+    return std::format("{} {:<5} [{}]: {}\n", timestamp, loglvl_to_string(lvl), source, msg);
 }
 
 
