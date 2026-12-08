@@ -25,8 +25,8 @@ public:
 
 class NullLogger final : public ILogWriter {
 public:
-    bool is_enabled(LogLevel lvl) const noexcept override { return false; }
-    void log(LogLevel, std::string_view source_module, std::string_view msg) override {}
+    bool is_enabled(LogLevel) const noexcept override { return false; }
+    void log(LogLevel, std::string_view, std::string_view) override {}
     static NullLogger& instance() { static NullLogger n; return n; }
 };
 #endif //PROJECT_SIPX_ILOGWRITER_H
