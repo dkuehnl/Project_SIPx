@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <fstream>
 
 #include "logwriter/SIPLogWriter.h"
 
@@ -97,4 +98,39 @@ TEST_F(SIPLogWriterTest, FormatLogMessage) {
         "Incomplete SIP-Message received");
 
     EXPECT_EQ(log_line, "2026-12-08T13:01:00.123Z WARN  [parser]: Incomplete SIP-Message received\n");
+}
+
+TEST_F(SIPLogWriterTest, WriteFormattedLinesToFile) {
+    SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Info }};
+    logger.log(LogLevel::Warn, "parser", "test-message");
+
+    std::ifstream in(logger.current_logfile());
+    std::string line;
+
+    ASSERT_TRUE(std::getline(in, line));
+    EXPECT_TRUE(line.ends_with("WARN  [parser]: test-message"));
+}
+
+TEST_F(SIPLogWriterTest, WritesNothingBelowConfiguredLevel) {
+    SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Warn }};
+    logger.log(LogLevel::Info, "parser", "should not be visible");
+
+    std::ifstream in(logger.current_logfile());
+    std::string line;
+
+    ASSERT_TRUE(in.is_open());
+    EXPECT_FALSE(std::getline(in, line));
+}
+
+TEST_F(SIPLogWriterTest, WriteMinimumConfiguredLevel) {
+    SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Warn }};
+    logger.log(LogLevel::Info, "parser", "should not be visible");
+    logger.log(LogLevel::Warn, "parser", "should be visible");
+
+    std::ifstream in(logger.current_logfile());
+    std::string line;
+
+    ASSERT_TRUE(std::getline(in, line));
+    EXPECT_TRUE(line.ends_with("WARN  [parser]: should be visible"));
+    EXPECT_FALSE(std::getline(in, line));
 }

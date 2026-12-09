@@ -88,7 +88,7 @@ constexpr std::string_view loglvl_to_string(LogLevel lvl) noexcept {
     return "?";
 }
 
-SIPLogWriter::SIPLogWriter(const LogConfig& config) {
+SIPLogWriter::SIPLogWriter(const LogConfig& config) : m_log_level(config.level) {
     std::filesystem::path dir;
 
     if (config.log_dir) {
@@ -122,17 +122,17 @@ SIPLogWriter::SIPLogWriter(const LogConfig& config) {
     }
 
     m_log_dir = dir;
-    const auto log_path = m_log_dir / create_logfile_name(std::chrono::system_clock::now());
+    m_current_logfile = m_log_dir / create_logfile_name(std::chrono::system_clock::now());
 #ifdef _WIN32
-    m_fd = ::_wopen(log_path.c_str(), _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE);
+    m_fd = ::_wopen(m_current_logfile.c_str(), _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
-    m_fd = ::open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    m_fd = ::open(m_current_logfile.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 #endif
 
     if (m_fd == -1) {
         throw std::filesystem::filesystem_error(
             "Cannot open log file",
-            log_path,
+            m_current_logfile,
             std::error_code(errno, std::generic_category())
         );
     }
@@ -183,9 +183,37 @@ std::string SIPLogWriter::format_line(std::chrono::system_clock::time_point tp, 
 
 
 void SIPLogWriter::log(LogLevel lvl, std::string_view source_module, std::string_view msg) {
-
+    if (!is_enabled(lvl)) return;
+    write_all(format_line(std::chrono::system_clock::now(), lvl, source_module, msg));
 }
 
+void SIPLogWriter::write_all(std::string_view data) noexcept {
+    const char* next_bytes = data.data();
+    std::size_t remaining_bytes = data.size();
+
+    while (remaining_bytes > 0) {
+#ifdef _WIN32
+        const auto chunk = static_cast<unsigned int>(std::min<std::size_t>(remaining_bytes, INT_MAX));
+        const int bytes_written = ::_write(m_fd, next_bytes, chunk);
+#else
+        const ssize_t bytes_written = ::write(m_fd, next_bytes, remaining_bytes);
+#endif
+
+        if (bytes_written < 0) {
+            if (errno == EINTR) continue;
+            ++m_write_errors;
+            return;
+        }
+
+        if (bytes_written == 0) {
+            ++m_write_errors;
+            return;
+        }
+
+        next_bytes      += bytes_written;
+        remaining_bytes -= static_cast<std::size_t>(bytes_written);
+    }
+}
 
 /*
 void SIPLogWriter::on_event(Event &evt) {
