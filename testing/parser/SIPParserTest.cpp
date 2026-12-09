@@ -5,7 +5,7 @@
 #include "logwriter/SIPLogWriter.h"
 #include "SIPTestMessages.h"
 
-void PrintTo(ErrorCode code, std::ostream* os) {
+void PrintTo(std::ostream* os) {
 
 }
 
