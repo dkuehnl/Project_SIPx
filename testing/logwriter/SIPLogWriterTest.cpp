@@ -8,6 +8,12 @@
 
 #include "logwriter/SIPLogWriter.h"
 
+/**
+ * @brief Fixture providing an empty temporary log directory per test.
+ *
+ * The directory is removed in TearDown(); every logger must be destroyed before
+ * that, otherwise Windows refuses to delete the open log file.
+ */
 class SIPLogWriterTest : public ::testing::Test {
 protected:
     std::filesystem::path m_dir;
@@ -22,6 +28,7 @@ protected:
     }
 };
 
+/// An explicitly empty log_dir is rejected with std::invalid_argument.
 TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathIsEmpty) {
     LogConfig config = {
         .log_dir = "",
@@ -30,6 +37,7 @@ TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathIsEmpty) {
     EXPECT_THROW(SIPLogWriter{config}, std::invalid_argument);
 }
 
+/// A non-existing log_dir throws filesystem_error (no_such_file_or_directory).
 TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathNotFound) {
     LogConfig config{
         .log_dir = R"(C:\Users\dkuehnlein\log)"
@@ -43,6 +51,7 @@ TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathNotFound) {
     }
 }
 
+/// A log_dir pointing to a file throws filesystem_error (not_a_directory).
 TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathNotADir) {
     LogConfig config{
         .log_dir = R"(C:\Users\dkueh\testfile.pcap)"
@@ -56,6 +65,7 @@ TEST_F(SIPLogWriterTest, ThrowExceptionWhenLogpathNotADir) {
     }
 }
 
+/// A writable log_dir constructs without exception.
 TEST_F(SIPLogWriterTest, ThrowNoExceptionIfLogfileCreatedSuccessfully) {
     LogConfig config{
         .log_dir = m_dir
@@ -64,6 +74,7 @@ TEST_F(SIPLogWriterTest, ThrowNoExceptionIfLogfileCreatedSuccessfully) {
     EXPECT_NO_THROW(SIPLogWriter{config});
 }
 
+/// File name: prefix, UTC timestamp with milliseconds, .log extension.
 TEST_F(SIPLogWriterTest, CreateCorrectFileName) {
     using namespace std::chrono;
     const auto tp = sys_days{2026y / 12 / 8} + 13h + 1min + 0s + 123ms;
@@ -71,6 +82,7 @@ TEST_F(SIPLogWriterTest, CreateCorrectFileName) {
     EXPECT_EQ(SIPLogWriter::create_logfile_name(tp), "sipx_20261208_130100_123.log");
 }
 
+/// Construction creates exactly one sipx_*.log in log_dir.
 TEST_F(SIPLogWriterTest, FileCreatedIfDirAccessable) {
     LogConfig config{
         .log_dir = m_dir
@@ -87,6 +99,7 @@ TEST_F(SIPLogWriterTest, FileCreatedIfDirAccessable) {
     EXPECT_EQ(count, 1);
 }
 
+/// Exact log line format: ISO 8601 UTC, padded level, module, message, newline.
 TEST_F(SIPLogWriterTest, FormatLogMessage) {
     using namespace std::chrono;
     const auto tp = sys_days{2026y / 12 / 8} + 13h + 1min + 0s + 123ms;
@@ -100,6 +113,7 @@ TEST_F(SIPLogWriterTest, FormatLogMessage) {
     EXPECT_EQ(log_line, "2026-12-08T13:01:00.123Z WARN  [parser]: Incomplete SIP-Message received\n");
 }
 
+/// A logged message ends up as formatted line in the log file.
 TEST_F(SIPLogWriterTest, WriteFormattedLinesToFile) {
     SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Info }};
     logger.log(LogLevel::Warn, "parser", "test-message");
@@ -112,6 +126,7 @@ TEST_F(SIPLogWriterTest, WriteFormattedLinesToFile) {
     EXPECT_TRUE(line.ends_with("WARN  [parser]: test-message"));
 }
 
+/// Messages below the configured level are not written.
 TEST_F(SIPLogWriterTest, WritesNothingBelowConfiguredLevel) {
     SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Warn }};
     logger.log(LogLevel::Info, "parser", "should not be visible");
@@ -124,6 +139,7 @@ TEST_F(SIPLogWriterTest, WritesNothingBelowConfiguredLevel) {
     EXPECT_FALSE(std::getline(in, line));
 }
 
+/// Boundary: level below is dropped, configured level itself is written.
 TEST_F(SIPLogWriterTest, WriteMinimumConfiguredLevel) {
     SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Warn }};
     logger.log(LogLevel::Info, "parser", "should not be visible");
@@ -138,6 +154,7 @@ TEST_F(SIPLogWriterTest, WriteMinimumConfiguredLevel) {
     EXPECT_FALSE(std::getline(in, line));
 }
 
+/// LogRecord truncates messages longer than its buffer.
 TEST_F(SIPLogWriterTest, TruncatesMessageLongerThanCapacity) {
     const std::string long_msg(513, 'x');
     const auto r = LogRecord::make({}, LogLevel::Info, "src", long_msg);
@@ -146,6 +163,7 @@ TEST_F(SIPLogWriterTest, TruncatesMessageLongerThanCapacity) {
     EXPECT_EQ(r.msg_view(), std::string_view(long_msg).substr(0, 512));
 }
 
+/// Destruction without flush() still writes all queued records.
 TEST_F(SIPLogWriterTest, DestructorWritesPendingRecords) {
     std::filesystem::path logfile;
 

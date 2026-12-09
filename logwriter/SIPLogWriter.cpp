@@ -1,3 +1,7 @@
+//
+// Created by dkueh on 05.11.2025.
+//
+
 #include "SIPLogWriter.h"
 
 #include <fstream>
@@ -15,6 +19,7 @@
 #endif
 
 namespace {
+    /// @brief Text form of a level for the log line; CRIT keeps all levels within 5 characters.
     constexpr std::string_view loglvl_to_string(const LogLevel lvl) noexcept {
         switch (lvl) {
             case LogLevel::Trace:       return "TRACE";
@@ -30,6 +35,8 @@ namespace {
 
 
 SIPLogWriter::SIPLogWriter(const LogConfig& config) : m_log_level(config.level) {
+    // nullopt -> platform default (created if missing), empty path -> error,
+    // otherwise the given directory must already exist.
     std::filesystem::path dir;
 
     if (config.log_dir) {
@@ -43,6 +50,8 @@ SIPLogWriter::SIPLogWriter(const LogConfig& config) : m_log_level(config.level) 
         std::filesystem::create_directories(dir);
     }
 
+    // A single status() call for both checks. MinGW reports "permission denied"
+    // as "not found", hence the combined message.
     std::error_code error_code{};
     const auto status = std::filesystem::status(dir, error_code);
 
@@ -62,6 +71,7 @@ SIPLogWriter::SIPLogWriter(const LogConfig& config) : m_log_level(config.level) 
             );
     }
 
+    // Open once and keep open; O_APPEND so every write() lands at the end.
     m_log_dir = dir;
     m_current_logfile = m_log_dir / create_logfile_name(std::chrono::system_clock::now());
 #ifdef _WIN32
@@ -78,10 +88,12 @@ SIPLogWriter::SIPLogWriter(const LogConfig& config) : m_log_level(config.level) 
         );
     }
 
+    // Start the thread last: everything it uses is fully initialised by now.
     m_backend = std::thread(&SIPLogWriter::backend_loop, this);
 }
 
 SIPLogWriter::~SIPLogWriter() {
+    // Order matters: stop -> join (drains the queue) -> close the file.
     {
         std::lock_guard lock(m_mutex);
         m_stop = true;
@@ -135,6 +147,7 @@ std::string SIPLogWriter::format_line(std::chrono::system_clock::time_point tp, 
 
 void SIPLogWriter::log(const LogLevel lvl, const std::string_view source_module, const std::string_view msg) {
     if (!is_enabled(lvl)) return;
+    // Build the record outside the lock, only queueing happens inside.
     const auto record = LogRecord::make(std::chrono::system_clock::now(), lvl, source_module, msg);
 
     {
@@ -142,6 +155,7 @@ void SIPLogWriter::log(const LogLevel lvl, const std::string_view source_module,
         m_queue.push_back(record);
         ++m_enqueued;
     }
+    // Notify after unlocking so the backend does not wake up into a held mutex.
     m_cv_work.notify_one();
 }
 
@@ -163,6 +177,7 @@ void SIPLogWriter::write_all(const std::string_view data) noexcept {
             return;
         }
 
+        // Should not happen, but would otherwise loop forever.
         if (bytes_written == 0) {
             ++m_write_errors;
             return;
@@ -178,10 +193,12 @@ void SIPLogWriter::backend_loop() {
     std::unique_lock lock(m_mutex);
 
     while (true) {
+        // Predicate guards against spurious wakeups and notifications sent before waiting.
         m_cv_work.wait(lock, [this] {return m_stop || !m_queue.empty(); });
 
         if (m_queue.empty() && m_stop) break;
 
+        // Take everything at once, then format and write without holding the lock.
         batch.swap(m_queue);
         lock.unlock();
 
@@ -199,6 +216,8 @@ void SIPLogWriter::backend_loop() {
 }
 
 void SIPLogWriter::flush() {
+    // Wait on counters, not on an empty queue: after the swap the queue is empty
+    // while the backend is still writing the batch.
     std::unique_lock lock(m_mutex);
     const auto target = m_enqueued;
     m_cv_flushed.wait(lock, [&] { return m_written >= target; });
