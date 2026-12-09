@@ -77,9 +77,19 @@ SIPLogWriter::SIPLogWriter(const LogConfig& config) : m_log_level(config.level) 
             std::error_code(errno, std::generic_category())
         );
     }
+
+    m_backend = std::thread(&SIPLogWriter::backend_loop, this);
 }
 
 SIPLogWriter::~SIPLogWriter() {
+    {
+        std::lock_guard lock(m_mutex);
+        m_stop = true;
+    }
+
+    m_cv_work.notify_one();
+    if (m_backend.joinable()) m_backend.join();
+
     if (m_fd != -1) {
 #ifdef _WIN32
         ::_close(m_fd);
@@ -125,7 +135,14 @@ std::string SIPLogWriter::format_line(std::chrono::system_clock::time_point tp, 
 
 void SIPLogWriter::log(const LogLevel lvl, const std::string_view source_module, const std::string_view msg) {
     if (!is_enabled(lvl)) return;
-    write_all(format_line(std::chrono::system_clock::now(), lvl, source_module, msg));
+    const auto record = LogRecord::make(std::chrono::system_clock::now(), lvl, source_module, msg);
+
+    {
+        std::lock_guard lock(m_mutex);
+        m_queue.push_back(record);
+        ++m_enqueued;
+    }
+    m_cv_work.notify_one();
 }
 
 void SIPLogWriter::write_all(const std::string_view data) noexcept {
@@ -154,4 +171,35 @@ void SIPLogWriter::write_all(const std::string_view data) noexcept {
         next_bytes      += bytes_written;
         remaining_bytes -= static_cast<std::size_t>(bytes_written);
     }
+}
+
+void SIPLogWriter::backend_loop() {
+    std::deque<LogRecord> batch;
+    std::unique_lock lock(m_mutex);
+
+    while (true) {
+        m_cv_work.wait(lock, [this] {return m_stop || !m_queue.empty(); });
+
+        if (m_queue.empty() && m_stop) break;
+
+        batch.swap(m_queue);
+        lock.unlock();
+
+        for (const auto& record: batch) {
+            write_all(format_line(record.timestamp, record.level, record.source_view(), record.msg_view()));
+        }
+
+        const auto count = batch.size();
+        batch.clear();
+
+        lock.lock();
+        m_written += count;
+        m_cv_flushed.notify_all();
+    }
+}
+
+void SIPLogWriter::flush() {
+    std::unique_lock lock(m_mutex);
+    const auto target = m_enqueued;
+    m_cv_flushed.wait(lock, [&] { return m_written >= target; });
 }

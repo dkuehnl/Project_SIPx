@@ -104,6 +104,7 @@ TEST_F(SIPLogWriterTest, WriteFormattedLinesToFile) {
     SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Info }};
     logger.log(LogLevel::Warn, "parser", "test-message");
 
+    logger.flush();
     std::ifstream in(logger.current_logfile());
     std::string line;
 
@@ -115,6 +116,7 @@ TEST_F(SIPLogWriterTest, WritesNothingBelowConfiguredLevel) {
     SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Warn }};
     logger.log(LogLevel::Info, "parser", "should not be visible");
 
+    logger.flush();
     std::ifstream in(logger.current_logfile());
     std::string line;
 
@@ -127,10 +129,35 @@ TEST_F(SIPLogWriterTest, WriteMinimumConfiguredLevel) {
     logger.log(LogLevel::Info, "parser", "should not be visible");
     logger.log(LogLevel::Warn, "parser", "should be visible");
 
+    logger.flush();
     std::ifstream in(logger.current_logfile());
     std::string line;
 
     ASSERT_TRUE(std::getline(in, line));
     EXPECT_TRUE(line.ends_with("WARN  [parser]: should be visible"));
     EXPECT_FALSE(std::getline(in, line));
+}
+
+TEST_F(SIPLogWriterTest, TruncatesMessageLongerThanCapacity) {
+    const std::string long_msg(513, 'x');
+    const auto r = LogRecord::make({}, LogLevel::Info, "src", long_msg);
+
+    EXPECT_EQ(r.msg_len, 512);
+    EXPECT_EQ(r.msg_view(), std::string_view(long_msg).substr(0, 512));
+}
+
+TEST_F(SIPLogWriterTest, DestructorWritesPendingRecords) {
+    std::filesystem::path logfile;
+
+    {
+        SIPLogWriter logger{LogConfig{ .log_dir = m_dir, .level = LogLevel::Info }};
+        logger.log(LogLevel::Warn, "parser", "written on shutdown");
+        logfile = logger.current_logfile();
+    }
+
+    std::ifstream in(logfile);
+    std::string line;
+
+    ASSERT_TRUE(std::getline(in, line));
+    EXPECT_TRUE(line.ends_with("WARN  [parser]: written on shutdown"));
 }
